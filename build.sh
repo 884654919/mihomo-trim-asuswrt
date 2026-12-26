@@ -192,7 +192,7 @@ VARIANT_SUFFIX=""
 if [ "$LOW_MEMORY" = "1" ]; then
   VARIANT_SUFFIX="-lowmem"
 fi
-VER="${VERSION:-${UPSTREAM_TAG}-trim-asuswrt${VARIANT_SUFFIX}-${UPSTREAM_SHA}}"
+VER="${VERSION:-${UPSTREAM_TAG}}"
 export GOPROXY="$GOPROXY_V" GOSUMDB=off CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH_V"
 if [ -n "$GOARM_V" ]; then
   export GOARM="$GOARM_V"

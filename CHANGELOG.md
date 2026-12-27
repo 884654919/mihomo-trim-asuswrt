@@ -5,7 +5,27 @@
 
 项目本身不单独编版本号，二进制随上游 mihomo 的 tag 发布（如 `v1.19.34`）。
 
-## [Unreleased] - 2026-12-25
+## 2026-12-26
+
+### Changed
+
+- 兼容优先重做裁剪：恢复 SSR、Hysteria(v1)、SOCKS5、HTTP、Snell、WireGuard 客户端出站；
+  保留顶层 `port` / `socks-port` / `mixed-port` / `redir-port` / `tproxy-port`，以及
+  `listeners` 的 `socks` / `http` / `mixed`。
+- 只裁服务端协议入站、`listeners` 的 tproxy/redir/tunnel/tun、`tunnels`、TUN、内置 iptables
+  自动配置，以及插件不用的 `yq` / `generate` / `convert-ruleset` CLI 和 `/debug/pprof`。
+- `build.sh` 的 `go mod tidy` 改到 `sing_tun` stub 替换之后执行，避免已裁掉的 `listener/sing`
+  仍被原 `sing_tun` 引用；自检不再禁止 `mipstack`（WireGuard 客户端需要），仍检查
+  `sing-tun` / `gvisor` / `naiveproxy-go` 未链接。
+
+### 实测
+
+- arm64 lowmem 兼容版 28,442,748 B（原标准版 26,673,276 B，+1.77 MB）；全客户端出站协议版
+  47,120,508 B（含 naive/easytier/zerotier/openvpn/ssh 等，未采用）。
+- README 补充配置级内存实测：`GOMEMLIMIT=32MiB` 可把原样配置 RSS 从 65.1 MB 降到 52.8 MB；
+  大广告列表转 domain 行为、GEOSITE 换 RULE-SET、叠加 GOMEMLIMIT 后可到约 43–45 MB。
+
+## 2026-12-25
 
 ### Changed
 

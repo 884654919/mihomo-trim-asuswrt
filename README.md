@@ -4,8 +4,13 @@
 给路由器出一个低内存的透明代理二进制，替换 MerlinClash / Magic Catling 等插件里的
 `/koolshare/bin/clash`。
 
-- 只保留客户端出站协议（vless / vmess / trojan / ss / hysteria2 / tuic / anytls / mieru 等）
-- **无 TUN**：`listener/sing_tun` 换成 stub，`sing-tun` / `gvisor` / `mipstack` 都不进二进制
+- **兼容优先的客户端裁剪**：保留插件/订阅会用到的出站协议（SS / SSR / VMess / VLESS / Trojan /
+  Hysteria / Hysteria2 / TUIC / AnyTLS / Mieru / Snell / WireGuard / SOCKS5 / HTTP 等）；
+  服务端协议入站和插件不用的重型协议已裁掉
+- **入站**：顶层 `port` / `socks-port` / `mixed-port` / `redir-port` / `tproxy-port`，
+  以及 `listeners` 的 `socks` / `http` / `mixed`
+- **无 TUN**：`listener/sing_tun` 换成 stub，`sing-tun` / `gvisor` 不进二进制；
+  `mipstack` 仅由 WireGuard 客户端使用
 - **GOGC=20 已烘焙**：环境变量 `GOGC` / `GOMEMLIMIT` 仍可覆盖
 - **低内存模式可选**：`LOW_MEMORY=1 ./build.sh` 把 TCP/UDP 中继缓冲减半（32K→16K、16K→8K），省内存但高吞吐时 CPU 略增，默认关闭
 - **双架构**：默认 aarch64；`TARGET_ARCH=armv7 ./build.sh` 出 32 位 armv7（GOARM=7）
@@ -121,10 +126,65 @@ ssh $R 'rm -f /koolshare/bin/clash && cp /tmp/clash-new /koolshare/bin/clash \
 ## 配置要点
 
 - 不需要 `tun:` 段；写了也只会打一行错误日志，不会崩。
-- 想进一步压内存：精简 `rule-providers`（每个 http provider 都常驻内存）、
-  或设 `GOMEMLIMIT=48MiB` 作为硬上限。
+- 入站兼容：顶层 `port` / `socks-port` / `mixed-port` / `redir-port` / `tproxy-port` 都保留；
+  `listeners` 只支持 `socks` / `http` / `mixed`。
+- 出站兼容：SS / SSR / VMess / VLESS / Trojan / Hysteria / Hysteria2 / TUIC / AnyTLS / Mieru /
+  Snell / WireGuard / SOCKS5 / HTTP 可用。未包含的重型协议（naive / tailscale / zerotier /
+  easytier / openvpn / ssh / masque / shadowquic / sudoku / trusttunnel / gost-relay / rematch）
+  不在插件 UI/订阅转换的支持范围；全量恢复会让二进制涨到约 47 MB，因此默认不编入。
+- 插件脚本自己设置 `ip route` / `ip rule` / `iptables`，所以内核不启用内置 iptables 自动配置；
+  `tunnels` 和 `listeners` 里的 tproxy/redir/tunnel/tun 已裁掉，顶层 `redir-port` / `tproxy-port`
+  仍保留给透明代理。
+- 插件不用的 CLI（`yq` / `generate` / `convert-ruleset`）和 `/debug/pprof` 已裁掉；
+  `age` 子命令和 age 加密配置仍保留。
+- 想进一步压内存：优先精简/转换 `rule-providers`，详见下面「降低常驻内存」。
+  `GOMEMLIMIT` 建议从 32MiB 起试，24MiB 可以再省一点，但不要低于存活堆。
 
-## 实测（aarch64 / 4 核 / 1 GB 内存）
+## 实测（v1.19.36，arm64 / Go 1.27）
+
+| 形态 | 二进制 | 说明 |
+|---|---|---|
+| 原标准版（缺 SSR/Hysteria v1/SOCKS5/HTTP/Snell/WireGuard） | 26,673,276 B | v1.19.36 lowmem |
+| **兼容版（本次）** | **28,442,748 B** | v1.19.36 lowmem；恢复插件会用到的客户端协议 |
+| 全客户端出站协议（未采用） | 47,120,508 B | 含 naive/easytier/zerotier/openvpn/ssh 等，体积过大 |
+
+兼容版只比原标准版大 1.77 MB，但补上了插件 UI/订阅说明里明确支持的协议。`mipstack` 会因
+WireGuard 客户端被链接，但 `sing-tun` / `gvisor` 仍不进二进制（TUN 仍是 stub）。
+
+### 降低常驻内存（配置级，本机 amd64 实测，趋势参考）
+
+同一份路由器配置、兼容版二进制，启动 12 秒后读取 RSS：
+
+| 配置 | RSS |
+|---|---|
+| 原样 | 65.1 MB |
+| 原样 + `GOMEMLIMIT=32MiB` | 52.8 MB |
+| 去掉 BanEasyList + BanEasyPrivacy | 54.0 MB |
+| 这两个列表改成 `behavior: domain` | 62.9 MB |
+| `GEOSITE,gfw` 换成 `RULE-SET,ProxyGFWlist` | 63.1 MB |
+| 以上两项叠加 | 51.9 MB |
+| 叠加后再加 `GOMEMLIMIT=32MiB` | 44.9 MB |
+| 叠加后再加 `GOMEMLIMIT=24MiB` | 43.3 MB |
+| 完全不用 rule-providers | 49.8 MB |
+| 不用 rule-providers 且不加载 GEOSITE | 40.6 MB |
+
+结论：
+
+1. **规则提供器是内存大头**：64 个提供器 / 106,115 条规则。`BanEasyList`（44,163 条）和
+   `BanEasyPrivacy`（40,351 条）两个广告列表约占 11 MB。把 domain 列表改成
+   `behavior: domain`（文件里写纯域名或 `+.example.com`）可回收约 2 MB；不需要就删。
+   注意这两个列表里还有 113 条 `IP-CIDR`，domain 行为放不下，需要拆成单独的 ipcidr
+   提供器或丢弃。
+2. **`dns.fake-ip-filter` 里的 `GEOSITE,gfw,fake-ip`** 会加载 GeoSite 并建匹配器，约 2 MB。
+   主规则没有 GEOIP/GEOSITE 时，可以换成已有的 `RULE-SET,ProxyGFWlist,fake-ip`，并设
+   `geodata-mode: false`、去掉 `geox-url`。覆盖范围会从 gfw 的 28,567 条变成
+   ProxyGFWlist 的 4,427 条，按需取舍。
+3. **`GOMEMLIMIT` 是最省事的单项**：原样配置加 `GOMEMLIMIT=32MiB` 就能从 65.1 MB 降到
+   52.8 MB；优化后的配置加 24MiB 可到 43.3 MB。`GOGC=20` 已烘焙，不要设得低于存活堆。
+4. `rules/` 目录有 191 个文件 / 11.5 MB，实际只有 64 个提供器在用；清理旧文件只省 flash。
+5. 规则里没有 `PROCESS-NAME` 时，`find-process-mode: off` 可省一点 CPU（内存影响很小）。
+
+### 旧版本对比（aarch64 / 4 核 / 1 GB 内存）
 
 配置：36 节点订阅 + 64 个 rule-providers + 101 条规则。下表本项目数据基于 `LOW_MEMORY=1` 构建。
 
@@ -187,13 +247,14 @@ git -C mihomo fetch --depth 1 origin Meta && git -C mihomo reset --hard FETCH_HE
 cd mihomo
 git apply --reject ../patches/clientonly.patch   # 看 .rej 逐个并入
 # 改完后只导出这 8 个文件的改动，别把删除和 go.mod/go.sum 算进补丁
-git diff HEAD -- adapter/parser.go component/generator/cmd.go config/config.go \
-  hub/executor/executor.go hub/route/configs.go \
-  listener/listener.go listener/parse.go listener/sing_tun/server.go > ../patches/clientonly.patch
+git diff HEAD -- adapter/parser.go config/config.go hub/executor/executor.go \
+  hub/route/configs.go hub/route/server.go listener/listener.go listener/parse.go main.go \
+  > ../patches/clientonly.patch
 ```
 
-`go.mod` / `go.sum` 不用手改也不进补丁：`./build.sh` 在裁剪、打完补丁后会自动跑
-`go mod tidy`，按当前保留的包重新生成依赖列表（上游改依赖版本也不会再让补丁冲突）。
+`go.mod` / `go.sum` 不用手改也不进补丁：`./build.sh` 在裁剪、打完补丁并把 `sing_tun`
+替换成 stub 后会自动跑 `go mod tidy`，按当前保留的包重新生成依赖列表
+（上游改依赖版本也不会再让补丁冲突）。
 `router-gc.patch` 只动 `main.go`，上游很少改这个文件，通常不用重新生成。
 
 ## 目录
@@ -203,8 +264,8 @@ CHANGELOG.md                # 更新日志
 .github/workflows/release.yml  # 自动跟随上游，发布 4 个 tar.gz
 build.sh                    # 一键构建（aarch64 / armv7，默认 + 低内存）
 deploy.sh                   # 一键部署（ssh，自动识别 aarch64/armv7，支持密钥/密码）
-patches/trim-list.txt       # 裁剪名单：删 29 个目录 + 80 个文件（服务端和用不上的协议）
-patches/clientonly.patch    # 裁剪：改 8 个文件（协议表、inbound 等；go.mod/go.sum 由 build.sh 自动 tidy）
+patches/trim-list.txt       # 裁剪名单：服务端入站、未支持的客户端协议、listeners 非 socks/http/mixed、CLI/调试代码
+patches/clientonly.patch    # 兼容优先裁剪：改 8 个文件（协议表、inbound、iptables 自动配置、pprof、CLI 等）
 patches/router-gc.patch     # main.go：GOGC=20 烘焙
 mihomo/                     # 上游源码（构建时克隆，已 gitignore）
 out/                        # 产物（已 gitignore）

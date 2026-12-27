@@ -2,28 +2,30 @@
 #   path      删除该文件
 #   path/     删除整个目录（含以后上游新增的文件）
 #   # 开头    注释
-# 由上游 v1.19.33 的 clientonly.patch 转写而来，按“客户端协议 + 无 TUN”的裁剪意图维护。
-# 上游新增协议文件时，把它加进这里（整个目录已列出的不用管）。
+# 兼容优先口径：只删服务端协议入站、listeners 里非 socks/http/mixed 的类型、
+# 未支持的客户端出站协议，以及插件不用的 CLI/调试代码。
+# 保留的客户端出站：ss / ssr / vmess / vless / trojan / hysteria / hysteria2 / tuic /
+# anytls / mieru / snell / wireguard / socks5 / http / direct / dns / reject。
+# 入站保留：port / socks-port / mixed-port / redir-port / tproxy-port，以及 listeners 的
+# socks / http / mixed。
+# 未恢复的重型客户端协议：naive / tailscale / zerotier / easytier / openvpn / ssh /
+# masque / shadowquic / sudoku / trusttunnel / gost-relay / rematch（插件 UI/订阅转换不支持，
+# 全量恢复会让二进制涨到约 47MB）。
+
 adapter/outbound/easytier.go
 adapter/outbound/easytier_stub.go
 adapter/outbound/gost_relay.go
-adapter/outbound/http.go
-adapter/outbound/hysteria.go
 adapter/outbound/masque.go
 adapter/outbound/naive.go
 adapter/outbound/naive_stub.go
 adapter/outbound/openvpn.go
 adapter/outbound/rematch.go
 adapter/outbound/shadowquic.go
-adapter/outbound/shadowsocksr.go
-adapter/outbound/snell.go
-adapter/outbound/socks5.go
 adapter/outbound/ssh.go
 adapter/outbound/sudoku.go
 adapter/outbound/tailscale.go
 adapter/outbound/tailscale_stub.go
 adapter/outbound/trusttunnel.go
-adapter/outbound/wireguard.go
 adapter/outbound/zerotier.go
 adapter/outbound/zerotier_stub.go
 component/easytier/
@@ -107,9 +109,18 @@ listener/tuic/
 transport/masque/
 transport/openvpn/
 transport/shadowquic/
-transport/snell/
-transport/ssr/obfs/
-transport/ssr/protocol/
-transport/ssr/tools/
 transport/sudoku/
 transport/trusttunnel/
+listener/inbound/tproxy.go
+listener/inbound/redir.go
+listener/inbound/tunnel.go
+listener/inbound/tun.go
+listener/inbound/mux.go
+listener/inbound/mux_test.go
+listener/inbound/common_test.go
+listener/sing/
+listener/tunnel/
+listener/config/tunnel.go
+listener/tproxy/tproxy_iptables.go
+component/generator/
+rules/provider/mrs_converter.go

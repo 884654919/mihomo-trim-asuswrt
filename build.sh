@@ -3,7 +3,7 @@
 #
 # 产物：out/mihomo-trim-asuswrt-arm64（默认）
 #       out/mihomo-trim-asuswrt-armv7（TARGET_ARCH=armv7）
-#   仅保留客户端出站协议 · 无 TUN · GOGC=20 已烘焙
+#   兼容优先：保留插件支持的客户端出站协议 + socks/http/mixed 入站 · 无 TUN · GOGC=20 已烘焙
 #
 # 用法：
 #   ./build.sh                                  # 克隆上游 + 打补丁 + 编译
@@ -144,11 +144,6 @@ if [ "${SKIP_PATCH:-0}" != "1" ]; then
   trim_sources
   apply_patch "$PATCH_CLIENTONLY" "裁剪"
   apply_patch "$PATCH_GC" "GC 调优"
-  # go.mod / go.sum 不放进补丁：上游每次调整依赖都会让静态 hunk 冲突。
-  # 源码裁剪完后再跑 tidy，按当前真正保留的包重新生成依赖列表。
-  echo "==> 用 go mod tidy 更新 go.mod / go.sum"
-  GOPROXY="$GOPROXY_V" GOSUMDB=off "$GO_BIN" mod tidy ||
-    die "go mod tidy 失败，请检查 GOPROXY（当前 $GOPROXY_V）或网络"
 fi
 
 # ---------- 3. 用 stub 替换 sing_tun（摘掉 TUN 及其依赖） ----------
@@ -186,6 +181,14 @@ func (l *Listener) Config() LC.Tun  { return LC.Tun{} }
 func (l *Listener) Address() string { return "" }
 STUB
 
+# go.mod / go.sum 不放进补丁：上游每次调整依赖都会让静态 hunk 冲突。
+# 必须等 sing_tun 替换成 stub 后再 tidy，否则原 sing_tun 仍会引用已裁掉的 listener/sing。
+if [ "${SKIP_PATCH:-0}" != "1" ]; then
+  echo "==> 用 go mod tidy 更新 go.mod / go.sum"
+  GOPROXY="$GOPROXY_V" GOSUMDB=off "$GO_BIN" mod tidy ||
+    die "go mod tidy 失败，请检查 GOPROXY（当前 $GOPROXY_V）或网络"
+fi
+
 # ---------- 4. 编译 ----------
 mkdir -p "$OUT_DIR"
 VARIANT_SUFFIX=""
@@ -204,8 +207,8 @@ echo "==> 编译 $OUT_NAME（$VER）"
   -o "$OUT_DIR/$OUT_NAME" .
 
 # ---------- 5. 自检 ----------
-# 这些包一旦被链接回来，说明裁剪漏了（上游新增文件、或补丁没跟上）
-for dep in metacubex/sing-tun metacubex/gvisor metacubex/mipstack metacubex/naiveproxy-go; do
+# mipstack 会被 WireGuard 客户端使用，这里只确认 TUN 栈（sing-tun/gvisor）和 naive 未链接。
+for dep in metacubex/sing-tun metacubex/gvisor metacubex/naiveproxy-go; do
   if strings "$OUT_DIR/$OUT_NAME" | grep -q -- "$dep"; then
     die "裁剪没生效：$dep 仍被链接（往 patches/trim-list.txt 补漏删的文件）"
   fi

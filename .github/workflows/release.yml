@@ -253,7 +253,7 @@ jobs:
             printf '跟随上游 [mihomo %s](%s/releases/tag/%s)（提交 `%s`）自动构建。\n\n' \
               "$TAG" "$upstream_url" "$TAG" "$SHA"
             printf '> 非官方构建：由 mihomo-trim-asuswrt 项目裁剪，不是 MetaCubeX 官方发布。\n\n'
-            printf '只保留客户端出站协议，无 TUN（`sing-tun` / `gvisor` / `mipstack` 不参与链接），`GOGC=20` 已烘焙。\n\n'
+            printf '兼容优先的客户端裁剪，无 TUN（`sing-tun` / `gvisor` 不参与链接；`mipstack` 仅由 WireGuard 客户端使用），`GOGC=20` 已烘焙。\n\n'
             printf '## 下载\n\n'
             printf '| 包 | 架构 | 内存模式 | 大小 |\n'
             printf '| --- | --- | --- | ---: |\n'
